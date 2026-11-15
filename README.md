@@ -181,10 +181,7 @@ mkdir -p cookbook
 curl -fsSL https://raw.githubusercontent.com/TLCFEM/constitutive-modelling-cookbook/master/dockerfile -o cookbook/dockerfile
 
 docker build -f cookbook/dockerfile -t cookbook cookbook
-
-cid=$(docker create cookbook)
-docker cp "$cid:/workspace/COOKBOOK.pdf" .
-docker rm "$cid" >/dev/null
+docker run --rm cookbook cat /workspace/COOKBOOK.pdf > COOKBOOK.pdf
 ```
 
 You will end up with `COOKBOOK.pdf` in the current directory.
