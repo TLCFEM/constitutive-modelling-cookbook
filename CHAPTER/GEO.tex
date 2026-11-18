@@ -1006,8 +1006,22 @@ DuncanSelig::update_trial_status
 \end{cppcode}
 
 The local iteration is a Newton iteration with a backtracking line search.
-Since it is parameterised by the branch, it is implemented as a member function template in the header file, together with the assembly of the residual and the Jacobian.
-The branch is selected at compile time, and the consistent tangent is obtained by solving the assembled Jacobian with the constitutive matrix instead of explicitly inverting the Jacobian.
+Since it is parameterised by the branch, it is implemented as a member function template in the header file.
+The consistent tangent is obtained by solving the assembled Jacobian with the constitutive matrix instead of explicitly inverting the Jacobian.
+\begin{cppcode}
+DuncanSelig::local_update
+\end{cppcode}
+
+The residual and the Jacobian are assembled by another member function template in the header file.
+The branch is selected at compile time by the boolean template argument.
+\begin{cppcode}
+DuncanSelig::local_assemble
+\end{cppcode}
+
+The two branches are dispatched by a small helper.
+\begin{cppcode}
+DuncanSelig::compute_moduli
+\end{cppcode}
 
 The computation of the two moduli follows the formulation with extra cumbersome computation of derivatives.
 The principal stresses and their derivatives are computed once and shared by both branches.
