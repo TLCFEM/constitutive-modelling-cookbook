@@ -939,7 +939,11 @@ with
 The factor $\beta$ is defined as a function of $\Delta\bsigma$ in \cite{Katona2015}.
 In that case, the computation of derivatives is more cumbersome.
 \subsection{Implementation}
-The state determination algorithm is shown in \algoref{algo:duncan_model}.
+The state determination is driven by an elastic trial.
+The local iteration is first carried out with the elastic moduli.
+If the resulting stress violates the maximum deviatoric stress recorded in the history, the local iteration is repeated with the plastic moduli.
+The maximum deviatoric stress is updated after the local iteration converges.
+The procedure is summarised in \algoref{algo:duncan_model}.
 One must note that, since the model is stress-driven, it is not as straightforward to obtain plastic-strain-like quantities as in conventional strain-driven models.
 If one wants, the plastic strain can be defined as the residual strain when fully unloaded (strain is zero).
 However, due to its non-linear nature, it is not guaranteed that the development of plasticity is irreversible, which mainly depends on model parameters.
@@ -950,23 +954,14 @@ However, due to its non-linear nature, it is not guaranteed that the development
 \State \textbf{Input}: $\bvarepsilon_{n+1}$, $\bvarepsilon_n$, $\bsigma_n$, $\sigma_d^{\text{max}}$
 \State \textbf{Output}: $\mb{D}_{n+1}$, $\bsigma_{n+1}$
 \State $\bsigma_{n+1}=\bsigma_n$
-\While{true}
-\State compute $\sigma^d$ based on $\bsigma_{n+1}$
-\If {$\sigma^d\geqslant\sigma_d^{\text{max}}$}
-\State compute $E$ and $B$\Comment{with reduction}
-\Else
-\State compute $E$ and $B$\Comment{without reduction}
+\State compute $\mb{D}_{n+1}$ with elastic moduli
+\State perform local iteration with elastic moduli
+\If {$\dev{\bsigma_{n+1}}>\sigma_d^{\text{max}}$}
+\State compute $\mb{D}_{n+1}$ with plastic moduli
+\State perform local iteration with plastic moduli
 \EndIf
-\State compute $\mb{D}_{n+1}$ based on $E$ and $B$
-\State compute $\mb{R}$ and $\mb{J}$
-\State $\Delta\bsigma=\mb{J}^{-1}\mb{R}$
-\If {convergence}
-\State update $\sigma_d^{\text{max}}$ if $\sigma_d$ exceeds $\sigma_d^{\text{max}}$
-\State $\mb{C}=\mb{J}^{-1}\mb{D}_{n+1}$
-\State \Return
-\EndIf
-\State $\bsigma_{n+1}\leftarrow\bsigma_{n+1}-\Delta\bsigma$
-\EndWhile
+\State $\sigma_d^{\text{max}}\leftarrow\max\left(\sigma_d^{\text{max}},\dev{\bsigma_{n+1}}\right)$
+\State \Return $\mb{D}_{n+1}$, $\bsigma_{n+1}$
 \end{algorithmic}
 \end{breakablealgorithm}
 \subsubsection{Numerical Robustness}
@@ -974,46 +969,57 @@ The above algorithm combines both elastic and plastic branches.
 For a given time step, if the stress state stays within the elastic/plastic domain, the above algorithm would not typically fail.
 However, if it crosses the boundary, for example, from elastic to plastic, since the tangent stiffness matrix is discontinuous, the local Newton iteration may fail.
 
-To address this issue, the state determination can be divided into two stages.
-In the first stage, assume proportional loading and find the elastic portion that projects the stress state onto the yield surface, specifically, find the scalar parameter $\gamma$ such that
-\begin{gather}\label{eq:ds_1st_stage_a}
-\dev{\bsigma_r}-\sigma_d^\text{max}=0,
-\end{gather}
-with
-\begin{gather}\label{eq:ds_1st_stage_b}
-\bsigma_r=\bsigma_n+\mb{D}\dot{\bvarepsilon}\gamma.
-\end{gather}
-After obtaining $\gamma$, for the second stage, assume plastic response, consume the remaining $\left(1-\gamma\right)\dot{\bvarepsilon}$.
-The residual becomes
-\begin{gather}\label{eq:ds_two_stage}
-\mb{R}=\bsigma-\bsigma_r-\mb{D}\dot{\bvarepsilon}\left(1-\gamma\right).
-\end{gather}
-
+To address this issue, the elastic branch is always attempted first, so that a purely elastic step is never polluted by the plastic moduli.
+The plastic branch is used only when the elastic solution violates the recorded maximum deviatoric stress.
+The local iteration is further regularised by a backtracking line search.
+Whenever a full Newton step does not reduce the residual norm, the step size is halved until it does, as shown in \algoref{algo:duncan_local}.
+The iteration is also capped by a maximum number of iterations.
 \begin{breakablealgorithm}
-\caption{dual--stage state determination of Duncan soil model}\label{algo:duncan_two_stage}
+\caption{local iteration of Duncan soil model}\label{algo:duncan_local}
 \begin{algorithmic}
-\State \textbf{Parameter}: $p_a$, $E_r$, $n$, $B_r$, $m$, $\phi_i$, $\Delta\phi$, $r_f$, $c$
-\State \textbf{Input}: $\bvarepsilon_{n+1}$, $\bvarepsilon_n$, $\bsigma_n$, $\sigma_d^{\text{max}}$
-\State \textbf{Output}: $\mb{D}_{n+1}$, $\bsigma_{n+1}$
-\State return if \algoref{algo:duncan_model} succeeds
-\State assume elastic response, find $\gamma$ using \eqsref{eq:ds_1st_stage_a} and \eqsref{eq:ds_1st_stage_b} as residuals
-\State assume plastic response, iterate out \eqsref{eq:ds_two_stage}
+\State \textbf{Input}: $\bsigma_n$, $\Delta\bvarepsilon$, modular branch
+\State \textbf{Output}: $\mb{C}_{n+1}$, $\bsigma_{n+1}$
+\State $\bsigma_{n+1}=\bsigma_n$
+\While{true}
+\State fail if the maximum number of iterations is reached
+\State compute $E$ and $B$ with the chosen branch
+\State assemble $\mb{R}$ and $\mb{J}$
+\State $\Delta\bsigma=\mb{J}^{-1}\mb{R}$
+\If {convergence}
+\State $\mb{C}_{n+1}=\mb{J}^{-1}\mb{D}_{n+1}$
+\State \Return
+\EndIf
+\State $\alpha=1$
+\While{$\alpha>10^{-3}$ and $\norm{\mb{R}\left(\bsigma_{n+1}-\alpha\Delta\bsigma\right)}\geqslant\norm{\mb{R}\left(\bsigma_{n+1}\right)}$}
+\State $\alpha\leftarrow\alpha/2$
+\EndWhile
+\State $\bsigma_{n+1}\leftarrow\bsigma_{n+1}-\alpha\Delta\bsigma$
+\EndWhile
 \end{algorithmic}
 \end{breakablealgorithm}
 \subsubsection{Reference Implementation}
 The main body of the implementation can be shown as follows.
+An elastic trial is performed first, and the plastic branch is used only when the trial stress exceeds the recorded maximum deviatoric stress.
+The maximum deviatoric stress is updated after the local iteration converges.
 \begin{cppcode}
 DuncanSelig::update_trial_status
 \end{cppcode}
 
-The local iteration is a standard Newton iteration implementation.
-\begin{cppcode}
-DuncanSelig::local_update
-\end{cppcode}
+The local iteration is a Newton iteration with a backtracking line search.
+Since it is parameterised by the branch, it is implemented as a member function template in the header file, together with the assembly of the residual and the Jacobian.
+The branch is selected at compile time, and the consistent tangent is obtained by solving the assembled Jacobian with the constitutive matrix instead of explicitly inverting the Jacobian.
 
 The computation of the two moduli follows the formulation with extra cumbersome computation of derivatives.
-To improve numerical robustness, additional limits are applied.
-Stress components are bounded by the atmospheric pressure.
+The principal stresses and their derivatives are computed once and shared by both branches.
+\begin{cppcode}
+DuncanSelig::compute_principal_stress
+\end{cppcode}
+
+Both moduli follow the same power law and are evaluated by the same helper function.
+\begin{cppcode}
+DuncanSelig::compute_modulus
+\end{cppcode}
+
 \begin{cppcode}
 DuncanSelig::compute_elastic
 \end{cppcode}
@@ -1022,6 +1028,9 @@ DuncanSelig::compute_elastic
 DuncanSelig::compute_bulk
 \end{cppcode}
 
+To improve numerical robustness, additional limits are applied.
+The stress ratio used in the power law is bounded below by \texttt{min\_ratio}, and the degradation factor is bounded below by \texttt{min\_degradation} to avoid a singular stiffness.
+The maximum deviatoric stress is bounded below by a fraction of the atmospheric pressure.
 \begin{cppcode}
 DuncanSelig::compute_elastic_moduli
 \end{cppcode}
