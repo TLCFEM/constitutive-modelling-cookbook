@@ -12,9 +12,10 @@ When run as a script, it:
 - Plots the maximum absolute error versus time step size on a log-log scale and saves the plot.
 """
 
-import numpy as np
-import matplotlib.pyplot as plt
 import os
+
+import matplotlib.pyplot as plt
+import numpy as np
 
 plt.rcParams.update({"font.size": 6})
 

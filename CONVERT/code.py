@@ -79,11 +79,12 @@ def extract_function(token: str):
         function_name = token
 
     # implementation files take precedence
-    if class_name in all_files:
-        if block := extract_function_block(
+    if class_name in all_files and (
+        block := extract_function_block(
             all_files[class_name], function_name, header=False
-        ):
-            return block
+        )
+    ):
+        return block
 
     # fall back to the header for inline/template implementations
     if class_name in all_headers:
@@ -113,6 +114,7 @@ def walk_tex(source: str):
                 if (
                     r"\begin{cppcode}" == line
                     and "::" in tex_content[i + 1]
+                    and not any(c in tex_content[i + 1] for c in "{};")
                     and r"\end{cppcode}" == tex_content[i + 2]
                 ):
                     all_code_blocks.append(i + 1)
@@ -124,7 +126,7 @@ def walk_tex(source: str):
             new_content = []
             for i, line in enumerate(tex_content):
                 if i in all_code_blocks:
-                    new_content.extend(extract_function(tex_content[i].strip()))
+                    new_content.extend(extract_function(line.strip()))
                 else:
                     new_content.append(line)
 
