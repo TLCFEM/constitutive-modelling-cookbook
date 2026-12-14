@@ -781,6 +781,229 @@ Here is an example implementation of state determination.
 \begin{cppcode}
 DafaliasManzari::update_trial_status
 \end{cppcode}
+\section{PM4Sand Model}\label{sec:pm4sand}
+The PM4Sand model \cite{Boulanger2015} is a stress--ratio controlled, critical--state compatible bounding surface plasticity model for sands.
+It extends the Dafalias--Manzari framework presented above by adding Lode angle dependence, a fabric tensor that evolves during dilation, and revised plastic--modulus and dilatancy relationships that are calibrated to liquefaction data.
+The three--dimensional formulation implemented here follows the PM4Sand3D report \cite{Kippen2026}.
+
+As in the rest of this chapter, all tensors are stored in the continuum--mechanics convention where tension is positive.
+The geotechnical literature uses the opposite convention; the signs of stress, strain and the dilatancy parameter are converted accordingly before comparing with the original equations.
+
+\subsection{Theory}
+\subsubsection{Stress and Strain Measures}
+The effective stress tensor, the hydrostatic stress and the deviatoric stress are
+\begin{gather}
+\bsigma=\begin{bmatrix}
+\sigma_{xx}&\sigma_{xy}&\sigma_{xz}\\
+\sigma_{xy}&\sigma_{yy}&\sigma_{yz}\\
+\sigma_{xz}&\sigma_{yz}&\sigma_{zz}
+\end{bmatrix},\qquad
+p=\dfrac{1}{3}\tr{\bsigma},\qquad
+\bs=\dev{\bsigma}=\bsigma-p\mb{1}.
+\end{gather}
+The total strain is split into elastic and plastic parts, $\bvarepsilon=\bvarepsilon^e+\bvarepsilon^p$, with volumetric part $\varepsilon_v=\tr{\bvarepsilon}$ and deviatoric part $\be=\bvarepsilon-\varepsilon_v\mb{1}/3$.
+Under triaxial compression $p<0$ in this convention.
+To avoid a singular response at zero confinement, every pressure--dependent expression is evaluated at the regularised pressure
+\begin{gather}\label{eq:pm4_pressure}
+\hat p=\tfrac{1}{2}\left(-p+p_a+\sqrt{\left(-p-p_a\right)^2+p_a^2}\right),\qquad p_a=0.005p_{atm},
+\end{gather}
+which is a smooth approximation of $\max\left(-p,p_a\right)$ and reflects the fact that the model is formulated for $p\geqslant p_{min}=p_{atm}/200$ in the original convention.
+
+\subsubsection{Critical State}
+Following Boulanger (2003) and Bolton (1986), the state of the sand is described by the relative state parameter index
+\begin{gather}
+\xi_R=D_R-D_{R,cs},\qquad
+D_R=\dfrac{e_{max}-e}{e_{max}-e_{min}},\qquad
+D_{R,cs}=\dfrac{R}{Q-\ln\left(100\hat p/p_{atm}\right)},
+\end{gather}
+where $e=e_0+\left(1+e_0\right)\tr{\bvarepsilon}$ is the void ratio, $p_{atm}$ is the atmospheric pressure, and $Q$ and $R$ are Bolton's constants.
+The critical state friction angle $\phi_{cv}$ defines the critical stress ratio
+\begin{gather}
+M=\dfrac{6\sin\phi_{cv}}{3-\sin\phi_{cv}}.
+\end{gather}
+
+\subsubsection{Lode Angle Dependence}
+The Lode angle is computed from the unit tensor
+\begin{gather}\label{eq:pm4_n}
+\bn=\dfrac{\beeta}{\norm{\beeta}},\qquad \beeta=\bs+p\balpha,
+\end{gather}
+through
+\begin{gather}
+\cos 3\theta=\sqrt{6}\tr{\bn^3},
+\end{gather}
+so that $\theta=0$ in triaxial compression and $\theta=\pi/3$ in triaxial extension.
+The function
+\begin{gather}\label{eq:pm4_g}
+g\left(\theta,c\right)=\dfrac{2c}{\left(1+c\right)-\left(1-c\right)\cos 3\theta}
+\end{gather}
+interpolates between the triaxial compression value $g\left(0,c\right)=1$ and the triaxial extension value $g\left(\pi/3,c\right)=c$.
+The parameter $c$ is tied to $M$ through $c=\max\left(0.64,0.91-0.15M\right)$.
+
+\subsubsection{Bounding, Dilatancy and Critical Surfaces}
+The critical, bounding and dilatancy surfaces are expressed in back--stress ratio space as
+\begin{gather}
+M_b=gM\exp\left(\tfrac{n_b}{4}\xi_R+\tfrac{3n_b}{4}\left\langle\xi_R\right\rangle\right),\qquad
+M_d=gM\exp\left(n_d\xi_R+3n_d\left\langle-\xi_R\right\rangle\right),
+\end{gather}
+which blends the dense--of--critical and loose--of--critical forms used in the report.
+The image back--stress ratio tensors are
+\begin{gather}
+\balpha_b=\dfrac{2}{3}\left(M_b-m\right)\bn,\qquad
+\balpha_d=\dfrac{2}{3}\left(M_d-m\right)\bn,
+\end{gather}
+where $m$ characterises the size of the yield surface.
+
+\subsubsection{Yield Function}
+The yield surface is the same small cone as in the Dafalias--Manzari model,
+\begin{gather}
+f=\norm{\beeta}+mp=\norm{\bs+p\balpha}+mp.
+\end{gather}
+
+\subsubsection{Elastic Moduli}
+The pressure--dependent elastic moduli are
+\begin{gather}
+G=G_0p_{atm}\sqrt{\dfrac{\hat p}{p_{atm}}}C_{SR}C_{GD},\qquad
+K=\dfrac{2\left(1+\nu\right)}{3\left(1-2\nu\right)}G,
+\end{gather}
+with the stress--ratio factor
+\begin{gather}
+C_{SR}=\left(1-\dfrac{1}{2}\min\left(\dfrac{M_{cur}}{M_b},1\right)\right)^4,\qquad
+M_{cur}=\sqrt{\dfrac{3}{2}\dfrac{\bs}{p}:\dfrac{\bs}{p}},
+\end{gather}
+and the fabric degradation
+\begin{gather}
+C_{GD}=\dfrac{1}{\sqrt{1+3\dfrac{z_{cum}}{z_{cum}+z_{max}}}}.
+\end{gather}
+
+\subsubsection{Flow Rule and Dilatancy}
+The plastic strain rate is
+\begin{gather}\label{eq:pm4_flow}
+\dot{\bvarepsilon}^p=\gamma\left(\bn+\dfrac{1}{3}D\mb{1}\right),
+\end{gather}
+where $D$ is the dilatancy parameter in the tension--positive convention, so that $D<0$ gives a contractive response.
+It is assembled from a dilative and a contractive branch,
+\begin{gather}
+D=\omega D_{dil}+\left(1-\omega\right)D_{con},\qquad
+\omega=\tfrac{1}{2}\left(1-\tanh\dfrac{\left(\balpha_d-\balpha\right):\bn}{\epsilon_D}\right),
+\end{gather}
+with
+\begin{gather}
+D_{dil}=-A_d\left(\balpha_d-\balpha\right):\bn,\qquad
+D_{con}=-A_{dc}\left\langle\left(\balpha-\balpha_{in}\right):\bn+C_{in}\right\rangle^2,
+\end{gather}
+where $\balpha_{in}$ is the back--stress ratio at the last load reversal, $A_d$ is the dilatancy coefficient, $A_{dc}$ is a contraction coefficient that depends on the state and on $h_p$, $C_{in}$ is a small fabric--dependent offset, and $\epsilon_D$ is a smooth blending width.
+The contractive branch is capped by $1.5A_d\left(\balpha_d-\balpha\right):\bn$ so that $D$ vanishes as the stress ratio approaches the dilatancy surface.
+
+\subsubsection{Fabric Tensor}
+The fabric tensor evolves only while the soil dilates,
+\begin{gather}
+\dot{\mb z}=c_z\dot{\varepsilon}^{v,p}_{+}\dfrac{z_{max}\bn-\mb z}{z_{max}^2}\dfrac{1}{1+z_{cum}/z_{max}},
+\end{gather}
+where $\dot{\varepsilon}^{v,p}_{+}$ is the positive part of the plastic volumetric strain increment, $z_{max}$ is the fabric limit and $c_z$ controls the evolution rate.
+Two scalar memories are tracked,
+\begin{gather}
+z_{cum}=\int\norm{\md\mb z},\qquad z_{peak}=\max\norm{\mb z},
+\end{gather}
+which progressively slow the evolution and degrade the elastic moduli.
+
+\subsubsection{Plastic Modulus}
+The back--stress ratio evolves as
+\begin{gather}\label{eq:pm4_hardening}
+\dot{\balpha}=\gamma\mb H,\qquad
+\mb H=\dfrac{Gh_0\left(\balpha_b-\balpha\right)}{\hat p\left(C_{\gamma1}+\left\langle\left(\balpha-\balpha_{in}\right):\bn\right\rangle+\left\langle\left(\balpha_b-\balpha\right):\bn\right\rangle\right)},
+\end{gather}
+where $h_0$ is the plastic modulus ratio and $C_{\gamma1}=h_0/200$ prevents a division by zero at the start of a loading branch.
+Compared with the usual bounding--surface form, the extra term $\left\langle\left(\balpha_b-\balpha\right):\bn\right\rangle$ in the denominator bounds the hardening rate as the back--stress approaches the bounding surface and removes the pole at $\balpha=\balpha_{in}$.
+
+\subsection{Formulation}
+\subsubsection{Local Residual}
+The local unknowns are
+\begin{gather}
+\mb x=\begin{bmatrix}\gamma&p&\bs&\balpha\end{bmatrix}^\mT,
+\end{gather}
+and the governing equations are
+\begin{gather}\label{eq:pm4_residual}
+\mb R=\left\{\begin{array}{l}
+p-p_n+K\left(\gamma D-\dot\varepsilon^v\right),\\[2mm]
+\bs-\bs_n+2G\left(\gamma\bn-\dot{\be}\right),\\[2mm]
+\balpha-\balpha_n-\gamma\mb H,\\[2mm]
+\norm{\beeta}+mp,
+\end{array}\right.
+\end{gather}
+where $\dot\be$ is the deviatoric strain increment and $\dot\varepsilon^v$ is the volumetric strain increment.
+All quantities $G$, $K$, $D$ and $\mb H$ are functions of the current local state.
+
+\subsubsection{Local Jacobian}
+The Jacobian $\mb J=\pdfrac{\mb R}{\mb x}$ is evaluated by central differences,
+\begin{gather}
+J_{ij}\approx\dfrac{R_i\left(\mb x+h_j\mb e_j\right)-R_i\left(\mb x-h_j\mb e_j\right)}{2h_j},\qquad
+h_j=10^{-8}\max\left(1,\abs{x_j}\right),
+\end{gather}
+with a smaller step for the plastic multiplier because the back--stress is far more sensitive to $\gamma$ than to the stress components.
+Using a numerical Jacobian keeps the residual and its linearisation consistent while the constitutive equations are still being revised.
+It is the main computational cost of the model.
+
+\subsubsection{Elastic Predictor}
+The elastic trial state is obtained by solving the first two residual equations with $\gamma=0$ and $\balpha=\balpha_n$.
+The trial yield function $f^{trial}=\norm{\beeta^{trial}}+mp^{trial}$ decides whether the plastic corrector is needed.
+
+\subsubsection{Plastic Corrector}
+The full residual system \eqsref{eq:pm4_residual} is solved by a Newton iteration that is globalised with an Armijo backtracking line search on the residual norm.
+The line search is necessary because a full Newton step can overshoot the back--stress, after which the iteration cycles around the yield surface.
+
+\subsubsection{Consistent Tangent Stiffness}
+At the converged local state, the implicit function theorem gives
+\begin{gather}\label{eq:pm4_tangent}
+\ddfrac{\mb x}{\bvarepsilon}=-\mb J^{-1}\pdfrac{\mb R}{\bvarepsilon},
+\end{gather}
+where
+\begin{gather}
+\pdfrac{\mb R}{\bvarepsilon}=\begin{bmatrix}
+-K\mb1^\mT\\
+-2G\mathbb{I}^{dev}\\
+\mb 0\\
+\mb 0
+\end{bmatrix}
+\end{gather}
+is evaluated numerically by perturbing the strain increment.
+The stress is $\bsigma=\bs+p\mb1$, hence
+\begin{gather}
+\ddfrac{\bsigma}{\bvarepsilon}=\ddfrac{\bs}{\bvarepsilon}+\mb1\otimes\ddfrac{p}{\bvarepsilon}.
+\end{gather}
+The two rows in \eqsref{eq:pm4_tangent} corresponding to $p$ and $\bs$ are extracted and combined accordingly.
+
+\subsection{Differences from the Original Model}
+The implementation reproduces the overall structure of PM4Sand but differs from the PM4Sand3D report in several places.
+The main differences, and the reasons for them, are:
+\begin{itemize}
+\item \textbf{Sign convention.} The report is written in the geotechnical compression--positive convention, whereas the implementation follows the tension--positive convention used throughout this book. All equations are transformed consistently; this is purely a matter of presentation and does not change the model.
+\item \textbf{Lode angle function.} The implementation uses the $n_s=1$ form of $g\left(\theta,c\right)$ in \eqsref{eq:pm4_g}, while the report adopts $n_s=0.25$. The $n_s=1$ form is convex and reduces to the classical Dafalias--Manzari interpolation; the $n_s=0.25$ variant mainly changes the shear strength at intermediate Lode angles and can be restored once it is calibrated.
+\item \textbf{Pressure regularisation.} The report relies on $p_{min}$ inside specific terms. Here the same smooth floor \eqsref{eq:pm4_pressure} is applied to every pressure--dependent expression. This removes the $1/\sqrt p$ singularity of the plastic modulus at low confinement, which otherwise prevents the Newton iteration from converging.
+\item \textbf{Plastic modulus.} The report uses $K_p\propto\left(\balpha_b-\balpha\right):\bn/\left(\left(\balpha-\balpha_{in}\right):\bn+C_{\gamma1}\right)$, which has a pole at the start of a loading branch. The bounded form \eqsref{eq:pm4_hardening} is used instead; it keeps the same limits (it vanishes on the bounding surface) but stays finite and differentiable, which is required for a robust implicit return map.
+\item \textbf{Dilatancy.} The rotated dilatancy surface and the interpolation between the rotated and non--rotated values are not implemented. The dilative and contractive branches are instead blended smoothly. The rotated surface is a refinement that modifies the dilation rate at low stress ratios; omitting it keeps the model compact.
+\item \textbf{Fabric history.} Only the fabric tensor $\mb z$, its cumulative magnitude $z_{cum}$ and its peak $z_{peak}$ are stored. The apparent and previous initial back--stress ratios, the mean stress $p_{zp}$ at peak fabric and the post--shaking reconsolidation option of the report are omitted. These are second--order history refinements that require the full calibration data set to be meaningful.
+\item \textbf{Smooth surrogates.} The positive parts, minima and the dense/loose branches of the report are replaced by smooth functions such as $\left\langle x\right\rangle\approx\tfrac{1}{2}\left(x+\sqrt{x^2+\epsilon^2}\right)$. The original expressions are non--differentiable, and a finite--difference Newton iteration is unreliable across their kinks.
+\item \textbf{Jacobian and tangents.} The Jacobian and the strain derivative are computed numerically, whereas an analytic derivation is possible in principle. This is a deliberate first--version choice: it guarantees that the tangent is consistent with the residual while the constitutive equations are still evolving. The cost is the repeated residual evaluation.
+\end{itemize}
+
+\subsection{Implementation}
+The material history stores the back--stress ratio, the fabric tensor, the back--stress ratio at the last reversal, the cumulative and peak fabric magnitudes and an initialisation flag.
+On the first call the history terms are initialised from the current stress ratio.
+
+The state determination is:
+\begin{enumerate}
+\item compute the void ratio and the relative state index from the total strain;
+\item solve the elastic predictor for $p$ and $\bs$ with $\balpha$ fixed;
+\item if the trial yield function is not violated, return the elastic stress and tangent;
+\item otherwise solve the full residual \eqsref{eq:pm4_residual} for $\left(\gamma,p,\bs,\balpha\right)$ with the backtracking Newton iteration;
+\item compute the consistent tangent from \eqsref{eq:pm4_tangent};
+\item update the fabric tensor and the reversal history from the converged plastic strain.
+\end{enumerate}
+
+The implementation is verified by unit tests covering the material properties, the zero--increment response, the consistent tangent (compared against a numerically perturbed tangent) and drained shearing, and by a single--element compression example.
+Element tests of the type presented in the report can be driven with \texttt{materialtestbystresshistory} and \texttt{materialtestbystrainhistory}.
+For the drained triaxial compression example with $D_R=35$, $55$ and $75\%$, the implementation reproduces the correct qualitative trend (higher relative density gives a larger mobilised stress ratio and much less contractancy), but the return map stalls before phase transformation, so the dilative part and the cyclic examples of the report are not yet reproduced.
+
 \section{Duncan Soil Model}
 In this section, we present a plane-strain soil model.
 Unlike the other models, which are typically strain--driven, it is a non-linear elastic phenomenological stress--driven model.
