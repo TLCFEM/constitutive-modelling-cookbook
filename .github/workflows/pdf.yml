@@ -16,6 +16,12 @@ jobs:
             python3 ./CONVERT/code.py
             python3 ./CONVERT/convergence.py
             latexmk -shell-escape -pdf COOKBOOK.tex
+      - if: github.event_name == 'pull_request'
+        name: Upload PDF artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: COOKBOOK
+          path: COOKBOOK.pdf
       - if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         name: Release
         uses: svenstaro/upload-release-action@v2
